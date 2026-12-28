@@ -76,6 +76,17 @@ describe('terrain worker viewport analysis', () => {
     expect(scope.postMessage.mock.lastCall![1]).toEqual({ transfer: [response.result.buffer] })
   })
 
+  it('fetches detailed zoom 15 elevations directly from the Terrarium service', async () => {
+    const tile = { z: 15, x: 19022, y: 12285 }
+    await send({ type: 'texture', tile })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/15/19022/12285.png',
+    )
+    expect((await send({ type: 'sample', tile, pixelX: 20, pixelY: 20 })).result)
+      .toBe(300.5)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('reports terrain download failures explicitly', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 })
     expect(await send({ type: 'texture', tile: { z: 0, x: 0, y: 0 } }))

@@ -4,6 +4,7 @@ import maplibregl, {
   type Map as MapLibreMap,
 } from 'maplibre-gl'
 import './App.css'
+import { contourInterval } from './contours'
 import {
   buildRouteSamples,
   distanceBetween,
@@ -15,7 +16,7 @@ import {
 import { PALETTES, getPalette } from './palettes'
 import { TerrainClient } from './terrainClient'
 import { TerrainLayer } from './terrainLayer'
-import { lngLatToTile } from './tileMath'
+import { lngLatToTile, terrainZoom } from './tileMath'
 import type { ElevationRange, LayerMode, PaletteId } from './types'
 
 const HOME_VIEW = { center: [28.9784, 41.0082] as [number, number], zoom: 10 }
@@ -89,7 +90,9 @@ function App() {
   const [range, setRange] = useState<ElevationRange>({ min: 0, max: 4000 })
   const [cursorElevation, setCursorElevation] = useState<number | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [controlsOpen, setControlsOpen] = useState(true)
+  const [controlsOpen, setControlsOpen] = useState(false)
+  const [contours, setContours] = useState(true)
+  const [contourSpacing, setContourSpacing] = useState(contourInterval(HOME_VIEW.zoom))
   const [locationStatus, setLocationStatus] = useState<
     'idle' | 'loading' | 'error'
   >('idle')
@@ -287,6 +290,7 @@ function App() {
         },
       })
     })
+    map.on('zoom', () => setContourSpacing(contourInterval(map.getZoom())))
     map.on('move', () => {
       if (measuringRef.current) {
         const center = map.getCenter()
@@ -294,7 +298,7 @@ function App() {
       }
     })
     map.on('mousemove', (event) => {
-      const zoom = Math.min(13, Math.max(0, Math.floor(map.getZoom())))
+      const zoom = terrainZoom(map.getZoom())
       const tile = lngLatToTile(event.lngLat.lng, event.lngLat.lat, zoom)
       const sequence = ++sampleSequence.current
       void client
@@ -331,8 +335,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    terrainLayerRef.current?.setSettings(palette, mode)
-  }, [mode, palette])
+    terrainLayerRef.current?.setSettings(palette, mode, contours)
+  }, [mode, palette, contours])
 
   useEffect(() => {
     const source = mapRef.current?.getSource(
@@ -390,10 +394,7 @@ function App() {
       return
     }
     setProfileLoading(true)
-    const zoom = Math.min(
-      13,
-      Math.max(0, Math.floor(mapRef.current?.getZoom() ?? HOME_VIEW.zoom)),
-    )
+    const zoom = terrainZoom(mapRef.current?.getZoom() ?? HOME_VIEW.zoom)
     void sampleElevationProfile(client, measurementPoints, zoom).then((nextProfile) => {
       if (sequence !== profileSequence.current) return
       setProfile(nextProfile)
@@ -412,10 +413,7 @@ function App() {
     }
     setPreviewProfileLoading(true)
     const timeout = window.setTimeout(() => {
-      const zoom = Math.min(
-        13,
-        Math.max(0, Math.floor(mapRef.current?.getZoom() ?? HOME_VIEW.zoom)),
-      )
+      const zoom = terrainZoom(mapRef.current?.getZoom() ?? HOME_VIEW.zoom)
       void sampleElevationProfile(
         client,
         [lastPoint, previewPoint],
@@ -567,7 +565,7 @@ function App() {
           ) : (
             <svg className="settings-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9 7 7m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1" />
+              <path d="m9.7 3-.5 2a7.3 7.3 0 0 0-1.6.9l-2-.6-2.3 4 1.5 1.4a7 7 0 0 0 0 1.8l-1.5 1.4 2.3 4 2-.6c.5.4 1 .7 1.6.9l.5 2h4.6l.5-2c.6-.2 1.1-.5 1.6-.9l2 .6 2.3-4-1.5-1.4a7 7 0 0 0 0-1.8l1.5-1.4-2.3-4-2 .6a7.3 7.3 0 0 0-1.6-.9l-.5-2H9.7Z" />
             </svg>
           )}
         </button>
@@ -597,6 +595,14 @@ function App() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="contour-control">
+            <input
+              type="checkbox"
+              checked={contours}
+              onChange={(event) => setContours(event.target.checked)}
+            />
+            <span>Contour lines ({contourSpacing} m)</span>
           </label>
           <div className="action-row">
             <button type="button" onClick={() => void toggleFullscreen()}>

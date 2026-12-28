@@ -1,11 +1,11 @@
 /// <reference lib="webworker" />
 
 import { tileElevationRange } from './terrainAnalysis'
-import { tileKey } from './tileMath'
+import { MAX_VISIBLE_TERRAIN_TILES, tileKey } from './tileMath'
 import type { MercatorPoint, TileCoordinate } from './types'
 
 const TILE_SIZE = 256
-const CACHE_LIMIT = 96
+const CACHE_LIMIT = MAX_VISIBLE_TERRAIN_TILES + 32
 const cache = new Map<string, Float32Array>()
 const pendingTiles = new Map<string, Promise<Float32Array>>()
 

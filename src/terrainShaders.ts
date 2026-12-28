@@ -19,6 +19,8 @@ uniform float u_stopCount;
 uniform vec4 u_zero;
 uniform int u_mode;
 uniform float u_meters;
+uniform float u_contourInterval;
+uniform float u_pixelStep;
 varying vec2 v_uv;
 
 float heightAt(vec2 uv) {
@@ -65,6 +67,15 @@ void main() {
   if (u_mode == 1) color = vec3(shade);
   if ((u_mode == 0 || u_mode == 2) && elevation <= 0.0 && u_zero.a > 0.0) color = u_zero.rgb;
   else if (u_mode == 2) color = min(vec3(1.0), color * (0.35 + shade * 0.75));
+  if (u_contourInterval > 0.0 && elevation > 0.0) {
+    float width = (abs(smoothHeight(v_uv + vec2(u_pixelStep, 0.0)) - elevation) +
+      abs(smoothHeight(v_uv + vec2(0.0, u_pixelStep)) - elevation)) / u_contourInterval;
+    float distanceToLine = abs(fract(elevation / u_contourInterval + 0.5) - 0.5);
+    float line = smoothstep(0.00001, 0.0001, width) *
+      (1.0 - smoothstep(0.0, max(0.00001, width), distanceToLine)) *
+      (1.0 - smoothstep(0.2, 0.6, width));
+    color = mix(color, vec3(0.08, 0.07, 0.05), line * 0.65);
+  }
   float alpha = 0.84;
   gl_FragColor = vec4(color * alpha, alpha);
 }

@@ -1,6 +1,13 @@
 import type { MercatorPoint, TileCoordinate } from './types'
 
 const MAX_LATITUDE = 85.051129
+export const MAX_TERRAIN_ZOOM = 15
+export const MAX_VISIBLE_TERRAIN_TILES = 256
+
+export function terrainZoom(mapZoom: number) {
+  // MapLibre's world is 512 pixels wide at zoom 0; Terrarium tiles are 256.
+  return Math.min(MAX_TERRAIN_ZOOM, Math.max(0, Math.floor(mapZoom) + 1))
+}
 
 function clampLatitude(latitude: number) {
   return Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, latitude))
@@ -72,9 +79,9 @@ function tileSpan(
 export function visibleTiles(
   bounds: BoundsLike,
   mapZoom: number,
-  maxTiles = 48,
+  maxTiles = MAX_VISIBLE_TERRAIN_TILES,
 ): TileCoordinate[] {
-  let zoom = Math.min(13, Math.max(0, Math.floor(mapZoom)))
+  let zoom = terrainZoom(mapZoom)
   let tiles = tileSpan(bounds, zoom, maxTiles)
 
   while (!tiles && zoom > 0) {

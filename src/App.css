@@ -229,6 +229,18 @@
   font-weight: 600;
 }
 
+.panel-content .contour-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  letter-spacing: 0;
+}
+
+.contour-control input {
+  accent-color: #173f2b;
+}
+
 .action-row {
   display: flex;
   flex-direction: column;

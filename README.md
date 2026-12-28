@@ -13,6 +13,8 @@ subtle relief and large mountain ranges retain useful contrast.
   viewport, including portrait, landscape, and rotated views
 - GPU elevation coloring with smooth range transitions while zooming and
   panning, without regenerating tile images when the range or palette changes
+- Optional contour lines derived from the same DEM, with spacing that adjusts
+  from 200 m to 5 m as the map is zoomed in
 - Mouse, keyboard, and touch navigation through MapLibre GL JS
 - DEM decoding and visible-range analysis in a Web Worker
 - Responsive, accessible controls with no accounts, cookies, or telemetry
@@ -41,6 +43,11 @@ The basemap is provided by [OpenFreeMap](https://openfreemap.org/). Elevation
 comes from the public [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
 Terrarium dataset. Tile requests go directly from the browser to those
 providers; TopoScope has no server and does not collect user data.
+Terrarium tiles are requested up to zoom 15, with coarser cached tiles used
+temporarily while detailed tiles load. Contours are interpolated visualizations,
+not surveyed lines: actual horizontal and vertical accuracy depends on the
+source data and location, and larger viewports may use a lower tile zoom to
+keep work bounded. Contours are shown above sea level only.
 
 ## Deployment
 

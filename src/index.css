@@ -29,7 +29,8 @@ select {
 }
 
 button:focus-visible,
-select:focus-visible {
+select:focus-visible,
+input:focus-visible {
   outline: 3px solid #efb756;
   outline-offset: 2px;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coveringTiles, lngLatToTile, tileKey, visibleTiles } from './tileMath'
+import { coveringTiles, lngLatToTile, terrainZoom, tileKey, visibleTiles } from './tileMath'
 
 describe('lngLatToTile', () => {
   it('converts the prime meridian to a Web Mercator tile', () => {
@@ -24,7 +24,7 @@ describe('visibleTiles', () => {
   it('includes tiles on both sides of the date line', () => {
     const tiles = visibleTiles(
       { west: 170, south: -10, east: -170, north: 10 },
-      2,
+      1,
     )
     expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([3, 4]))
     expect(new Set(tiles.map(tileKey))).toEqual(new Set(['2/3/1', '2/0/1', '2/3/2', '2/0/2']))
@@ -41,14 +41,34 @@ describe('visibleTiles', () => {
   })
 
   it('covers a full world without wrapping the east edge back to the west', () => {
-    const tiles = visibleTiles({ west: -180, south: -80, east: 180, north: 80 }, 2)
+    const tiles = visibleTiles({ west: -180, south: -80, east: 180, north: 80 }, 1)
     expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([0, 1, 2, 3]))
   })
 
   it('keeps wrapped world copies in their screen positions', () => {
-    const tiles = visibleTiles({ west: 180, south: -10, east: 270, north: 10 }, 2)
+    const tiles = visibleTiles({ west: 180, south: -10, east: 270, north: 10 }, 1)
     expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([4]))
     expect(tiles.map(tileKey)).toEqual(['2/0/1', '2/0/2'])
+  })
+
+  it('uses the 256-pixel DEM level matching MapLibre and caps requests at zoom 15', () => {
+    expect(terrainZoom(10)).toBe(11)
+    expect(terrainZoom(13.9)).toBe(14)
+    expect(terrainZoom(14)).toBe(15)
+    expect(terrainZoom(15)).toBe(15)
+  })
+
+  it('retains high resolution across a viewport needing more than 48 DEM tiles', () => {
+    const longitude = (x: number) => x / 2 ** 14 * 360 - 180
+    const latitude = (y: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** 14))) * 180 / Math.PI
+    const tiles = visibleTiles({
+      west: longitude(8192.1),
+      east: longitude(8200.9),
+      north: latitude(8192.1),
+      south: latitude(8198.9),
+    }, 13)
+    expect(tiles).toHaveLength(63)
+    expect(new Set(tiles.map((tile) => tile.z))).toEqual(new Set([14]))
   })
 })
 
