@@ -1,29 +1,17 @@
 /// <reference lib="webworker" />
 
-import { getPalette } from './palettes'
+import { tileElevationRange } from './terrainAnalysis'
 import { tileKey } from './tileMath'
-import type {
-  ElevationRange,
-  LayerMode,
-  PaletteId,
-  TileCoordinate,
-} from './types'
+import type { MercatorPoint, TileCoordinate } from './types'
 
 const TILE_SIZE = 256
-const CACHE_LIMIT = 64
+const CACHE_LIMIT = 96
 const cache = new Map<string, Float32Array>()
 const pendingTiles = new Map<string, Promise<Float32Array>>()
 
 type RequestMessage =
-  | { id: number; type: 'analyze'; tiles: TileCoordinate[] }
-  | {
-      id: number
-      type: 'render'
-      tile: TileCoordinate
-      palette: PaletteId
-      mode: LayerMode
-      range: ElevationRange
-    }
+  | { id: number; type: 'analyze'; tiles: TileCoordinate[]; viewport: MercatorPoint[] }
+  | { id: number; type: 'texture'; tile: TileCoordinate }
   | {
       id: number
       type: 'sample'
@@ -83,152 +71,55 @@ async function loadTile(tile: TileCoordinate) {
   }
 }
 
-async function analyze(tiles: TileCoordinate[]) {
-  const datasets = await Promise.all(tiles.map(loadTile))
-  let min = Number.POSITIVE_INFINITY
-  let max = Number.NEGATIVE_INFINITY
-
-  for (const elevations of datasets) {
-    for (let index = 0; index < elevations.length; index += 4) {
-      const elevation = elevations[index]
-      if (elevation < min) min = elevation
-      if (elevation > max) max = elevation
+function analyze(tiles: TileCoordinate[], viewport: MercatorPoint[]) {
+  const sources = tiles.map((tile) => {
+    for (let z = tile.z; z >= 0; z -= 1) {
+      const factor = 2 ** (tile.z - z)
+      const source = { z, x: Math.floor(tile.x / factor), y: Math.floor(tile.y / factor) }
+      const elevations = cache.get(tileKey(source))
+      if (elevations) return { source, elevations }
     }
-  }
+    return null
+  })
+  if (!sources.every((source) => source !== null)) return null
+  let min = Infinity
+  let max = -Infinity
+  sources.forEach(({ source, elevations }, index) => {
+    const range = tileElevationRange(elevations, source, viewport, tiles[index])
+    if (range) {
+      min = Math.min(min, range.min)
+      max = Math.max(max, range.max)
+    }
+  })
   if (!Number.isFinite(min) || !Number.isFinite(max)) {
-    throw new Error('No elevation samples found')
+    throw new Error('No visible elevation samples found')
   }
-  return {
-    min: Math.max(0, Math.round(min)),
-    max: Math.max(0, Math.round(max)),
-  }
+  return { min: Math.max(0, Math.round(min)), max: Math.max(0, Math.round(max)) }
 }
 
-function hexToRgb(hex: string) {
-  return [
-    Number.parseInt(hex.slice(1, 3), 16),
-    Number.parseInt(hex.slice(3, 5), 16),
-    Number.parseInt(hex.slice(5, 7), 16),
-  ]
-}
-
-function paletteColor(stops: number[][], value: number) {
-  const position = Math.min(1, Math.max(0, value)) * (stops.length - 1)
-  const lower = Math.floor(position)
-  const upper = Math.min(stops.length - 1, lower + 1)
-  const amount = position - lower
-  const start = stops[lower]
-  const end = stops[upper]
-  return start.map((channel, index) =>
-    Math.round(channel + (end[index] - channel) * amount),
-  )
-}
-
-function terrainGradient(elevations: Float32Array, x: number, y: number) {
-  const left = elevations[y * TILE_SIZE + Math.max(0, x - 1)]
-  const right = elevations[y * TILE_SIZE + Math.min(TILE_SIZE - 1, x + 1)]
-  const top = elevations[Math.max(0, y - 1) * TILE_SIZE + x]
-  const bottom = elevations[Math.min(TILE_SIZE - 1, y + 1) * TILE_SIZE + x]
-  return { dx: (right - left) / 2, dy: (bottom - top) / 2 }
-}
-
-function relief(
-  elevations: Float32Array,
-  x: number,
-  y: number,
-  tile: TileCoordinate,
-) {
-  const { dx, dy } = terrainGradient(elevations, x, y)
-  const latitude =
-    (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 0.5)) / 2 ** tile.z))) *
-      180) /
-    Math.PI
-  const metersPerPixel =
-    (Math.cos((latitude * Math.PI) / 180) * 40_075_016.686) /
-    (TILE_SIZE * 2 ** tile.z)
-  const gx = dx / Math.max(0.01, metersPerPixel)
-  const gy = dy / Math.max(0.01, metersPerPixel)
-  const slope = Math.atan(Math.hypot(gx, gy))
-  const aspect = Math.atan2(gy, -gx)
-  const azimuth = (315 * Math.PI) / 180
-  const altitude = (45 * Math.PI) / 180
-  const illumination =
-    Math.sin(altitude) * Math.cos(slope) +
-    Math.cos(altitude) * Math.sin(slope) * Math.cos(azimuth - aspect)
-  return {
-    slope: (slope * 180) / Math.PI,
-    aspect: ((aspect * 180) / Math.PI + 360) % 360,
-    shade: Math.min(1, Math.max(0, (illumination + 0.25) / 1.25)),
-  }
-}
-
-async function render(
-  tile: TileCoordinate,
-  paletteId: PaletteId,
-  mode: LayerMode,
-  range: ElevationRange,
-) {
+async function texture(tile: TileCoordinate) {
   const elevations = await loadTile(tile)
-  const palette = getPalette(paletteId)
-  const stops = palette.stops.map(hexToRgb)
-  const zeroColor = palette.zeroColor ? hexToRgb(palette.zeroColor) : null
-  const image = new ImageData(TILE_SIZE, TILE_SIZE)
-  const gradientStart = Math.max(0, range.min)
-  const gradientEnd = Math.max(gradientStart, range.max)
-  const span = Math.max(1, gradientEnd - gradientStart)
-
-  for (let y = 0; y < TILE_SIZE; y += 1) {
-    for (let x = 0; x < TILE_SIZE; x += 1) {
-      const index = y * TILE_SIZE + x
-      const offset = index * 4
-      const elevation = Math.max(0, elevations[index])
-      const normalized = (elevation - gradientStart) / span
-      const terrain = relief(elevations, x, y, tile)
-      let color: number[]
-
-      if (mode === 'hillshade') {
-        const gray = Math.round(terrain.shade * 255)
-        color = [gray, gray, gray]
-      } else if (mode === 'slope') {
-        color = paletteColor(stops, terrain.slope / 60)
-      } else if (mode === 'aspect') {
-        color = paletteColor(stops, terrain.aspect / 360)
-      } else if (zeroColor && elevation <= 0) {
-        color = zeroColor
-      } else {
-        color = paletteColor(stops, normalized)
-        if (mode === 'combined') {
-          const light = 0.35 + terrain.shade * 0.75
-          color = color.map((channel) => Math.min(255, Math.round(channel * light)))
-        }
-      }
-
-      image.data[offset] = color[0]
-      image.data[offset + 1] = color[1]
-      image.data[offset + 2] = color[2]
-      image.data[offset + 3] = 238
-    }
+  const pixels = new Uint8Array(TILE_SIZE * TILE_SIZE * 4)
+  for (let index = 0; index < elevations.length; index += 1) {
+    const value = elevations[index] + 32768
+    pixels[index * 4] = Math.floor(value / 256)
+    pixels[index * 4 + 1] = Math.floor(value % 256)
+    pixels[index * 4 + 2] = Math.round((value % 1) * 256)
+    pixels[index * 4 + 3] = 255
   }
-
-  const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE)
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('Canvas rendering is not supported')
-  context.putImageData(image, 0, 0)
-  return (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()
+  return pixels
 }
 
 self.onmessage = async ({ data }: MessageEvent<RequestMessage>) => {
   try {
     let result: unknown
-    if (data.type === 'analyze') result = await analyze(data.tiles)
-    if (data.type === 'render') {
-      result = await render(data.tile, data.palette, data.mode, data.range)
-    }
+    if (data.type === 'analyze') result = await analyze(data.tiles, data.viewport)
+    if (data.type === 'texture') result = await texture(data.tile)
     if (data.type === 'sample') {
       const elevations = await loadTile(data.tile)
       result = elevations[data.pixelY * TILE_SIZE + data.pixelX]
     }
-    const transfer = result instanceof ArrayBuffer ? [result] : []
+    const transfer = result instanceof Uint8Array ? [result.buffer] : []
     self.postMessage({ id: data.id, result }, { transfer })
   } catch (error) {
     self.postMessage({
