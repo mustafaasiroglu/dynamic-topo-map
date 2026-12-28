@@ -6,7 +6,8 @@ import type {
 import { getPalette } from './palettes'
 import { TerrainClient } from './terrainClient'
 import { fragmentShader, vertexShader } from './terrainShaders'
-import { coveringTiles, lngLatToMercator, tileKey, visibleTiles } from './tileMath'
+import { coveringTiles, lngLatToMercator, MAX_VISIBLE_TERRAIN_TILES, tileKey, visibleTiles } from './tileMath'
+import { contourInterval } from './contours'
 import type { ElevationRange, LayerMode, MercatorPoint, PaletteId, TileCoordinate } from './types'
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext
@@ -58,6 +59,7 @@ export class TerrainLayer implements CustomLayerInterface {
   private lastFrame = 0
   private palette: PaletteId = 'basic'
   private mode: LayerMode = 'dynamic'
+  private contours = true
   private disposed = false
   private client: TerrainClient
   private callbacks: Callbacks
@@ -67,9 +69,10 @@ export class TerrainLayer implements CustomLayerInterface {
     this.callbacks = callbacks
   }
 
-  setSettings(palette: PaletteId, mode: LayerMode) {
+  setSettings(palette: PaletteId, mode: LayerMode, contours: boolean) {
     this.palette = palette
     this.mode = mode
+    this.contours = contours
     this.map?.triggerRepaint()
   }
 
@@ -95,7 +98,7 @@ export class TerrainLayer implements CustomLayerInterface {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
       for (const name of [
-        'matrix', 'tile', 'texture', 'dem', 'range', 'stops[0]', 'stopCount', 'zero', 'mode', 'meters',
+        'matrix', 'tile', 'texture', 'dem', 'range', 'stops[0]', 'stopCount', 'zero', 'mode', 'meters', 'contourInterval', 'pixelStep',
       ]) {
         this.uniforms.set(name, gl.getUniformLocation(program, `u_${name}`))
       }
@@ -228,6 +231,7 @@ export class TerrainLayer implements CustomLayerInterface {
     const zero = palette.zeroColor ? rgb(palette.zeroColor) : [0, 0, 0]
     gl.uniform4f(uniform('zero'), zero[0], zero[1], zero[2], palette.zeroColor ? 1 : 0)
     gl.uniform1i(uniform('mode'), ['dynamic', 'hillshade', 'combined', 'slope', 'aspect'].indexOf(this.mode))
+    gl.uniform1f(uniform('contourInterval'), this.contours ? contourInterval(this.map!.getZoom()) : 0)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform1i(uniform('dem'), 0)
     gl.enable(gl.BLEND)
@@ -246,11 +250,12 @@ export class TerrainLayer implements CustomLayerInterface {
         gl.uniform3f(uniform('texture'), tile.x / factor - source.x, tile.y / factor - source.y, 1 / factor)
         const latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * (source.y + 0.5) / 2 ** source.z)))
         gl.uniform1f(uniform('meters'), Math.max(0.01, Math.cos(latitude) * 40_075_016.686 / (256 * 2 ** source.z)))
+        gl.uniform1f(uniform('pixelStep'), 2 ** (source.z - this.map!.getZoom() - 1) / 256)
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       }
     }
     gl.disableVertexAttribArray(position)
-    while (this.textures.size > 96) {
+    while (this.textures.size > MAX_VISIBLE_TERRAIN_TILES + 32) {
       const key = this.textures.keys().next().value!
       gl.deleteTexture(this.textures.get(key)!.texture)
       this.textures.delete(key)
