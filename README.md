@@ -9,9 +9,12 @@ subtle relief and large mountain ranges retain useful contrast.
 - Dynamic elevation, hillshade, combined relief, slope, and aspect views
 - Seven selectable color palettes
 - Istanbul default view and an on-demand current-location control
-- Live cursor elevation and visible elevation range
+- Live cursor elevation and a pixel-clipped elevation range for the actual
+  viewport, including portrait, landscape, and rotated views
+- GPU elevation coloring with smooth range transitions while zooming and
+  panning, without regenerating tile images when the range or palette changes
 - Mouse, keyboard, and touch navigation through MapLibre GL JS
-- DEM decoding and image generation in a Web Worker
+- DEM decoding and visible-range analysis in a Web Worker
 - Responsive, accessible controls with no accounts, cookies, or telemetry
 - Static GitHub Pages deployment with no backend
 

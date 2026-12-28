@@ -25,6 +25,11 @@ export interface ElevationRange {
   max: number
 }
 
+export interface MercatorPoint {
+  x: number
+  y: number
+}
+
 export interface Palette {
   id: PaletteId
   label: string

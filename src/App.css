@@ -9,6 +9,7 @@
   --muted: #657167;
   --panel: rgba(249, 248, 241, 0.94);
   isolation: isolate;
+  height: 100dvh;
 }
 
 .map {

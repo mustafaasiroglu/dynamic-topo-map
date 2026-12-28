@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lngLatToTile, tileKey, visibleTiles } from './tileMath'
+import { coveringTiles, lngLatToTile, tileKey, visibleTiles } from './tileMath'
 
 describe('lngLatToTile', () => {
   it('converts the prime meridian to a Web Mercator tile', () => {
@@ -26,7 +26,8 @@ describe('visibleTiles', () => {
       { west: 170, south: -10, east: -170, north: 10 },
       2,
     )
-    expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([0, 3]))
+    expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([3, 4]))
+    expect(new Set(tiles.map(tileKey))).toEqual(new Set(['2/3/1', '2/0/1', '2/3/2', '2/0/2']))
   })
 
   it('reduces analysis zoom to keep work bounded', () => {
@@ -37,5 +38,40 @@ describe('visibleTiles', () => {
     )
     expect(tiles.length).toBeLessThanOrEqual(12)
     expect(tiles[0].z).toBeLessThan(13)
+  })
+
+  it('covers a full world without wrapping the east edge back to the west', () => {
+    const tiles = visibleTiles({ west: -180, south: -80, east: 180, north: 80 }, 2)
+    expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([0, 1, 2, 3]))
+  })
+
+  it('keeps wrapped world copies in their screen positions', () => {
+    const tiles = visibleTiles({ west: 180, south: -10, east: 270, north: 10 }, 2)
+    expect(new Set(tiles.map(({ x }) => x))).toEqual(new Set([4]))
+    expect(tiles.map(tileKey)).toEqual(['2/0/1', '2/0/2'])
+  })
+})
+
+describe('coveringTiles', () => {
+  it('uses the closest cached parent during zoom-in, including wrapped worlds', () => {
+    const target = { z: 3, x: 8, y: 3 }
+    expect(coveringTiles(target, [{ z: 1, x: 0, y: 0 }, { z: 2, x: 0, y: 1 }]))
+      .toEqual([{ tile: target, source: { z: 2, x: 4, y: 1 } }])
+  })
+
+  it('keeps cached children visible during zoom-out without overlapping them', () => {
+    const child = { z: 2, x: 1, y: 1 }
+    const sibling = { z: 3, x: 0, y: 0 }
+    expect(coveringTiles({ z: 1, x: 0, y: 0 }, [
+      { z: 3, x: 2, y: 2 }, sibling, child, { z: 2, x: 3, y: 3 },
+    ])).toEqual([
+      { tile: child, source: child },
+      { tile: sibling, source: sibling },
+    ])
+  })
+
+  it('positions cached children in the requested world copy', () => {
+    expect(coveringTiles({ z: 1, x: -1, y: 0 }, [{ z: 2, x: 3, y: 1 }]))
+      .toEqual([{ tile: { z: 2, x: -1, y: 1 }, source: { z: 2, x: -1, y: 1 } }])
   })
 })

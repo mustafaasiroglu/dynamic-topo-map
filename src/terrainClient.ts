@@ -1,19 +1,12 @@
 import type {
   ElevationRange,
-  LayerMode,
-  PaletteId,
+  MercatorPoint,
   TileCoordinate,
 } from './types'
 
 type WorkerRequest =
-  | { type: 'analyze'; tiles: TileCoordinate[] }
-  | {
-      type: 'render'
-      tile: TileCoordinate
-      palette: PaletteId
-      mode: LayerMode
-      range: ElevationRange
-    }
+  | { type: 'analyze'; tiles: TileCoordinate[]; viewport: MercatorPoint[] }
+  | { type: 'texture'; tile: TileCoordinate }
   | {
       type: 'sample'
       tile: TileCoordinate
@@ -59,23 +52,12 @@ export class TerrainClient {
     })
   }
 
-  analyze(tiles: TileCoordinate[]) {
-    return this.request<ElevationRange>({ type: 'analyze', tiles })
+  analyze(tiles: TileCoordinate[], viewport: MercatorPoint[]) {
+    return this.request<ElevationRange | null>({ type: 'analyze', tiles, viewport })
   }
 
-  render(
-    tile: TileCoordinate,
-    palette: PaletteId,
-    mode: LayerMode,
-    range: ElevationRange,
-  ) {
-    return this.request<ArrayBuffer>({
-      type: 'render',
-      tile,
-      palette,
-      mode,
-      range,
-    })
+  texture(tile: TileCoordinate) {
+    return this.request<Uint8Array<ArrayBuffer>>({ type: 'texture', tile })
   }
 
   sample(tile: TileCoordinate, pixelX: number, pixelY: number) {

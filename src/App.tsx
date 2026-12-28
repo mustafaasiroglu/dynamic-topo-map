@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import maplibregl, {
   type GeoJSONSource,
   type Map as MapLibreMap,
-  type RasterTileSource,
 } from 'maplibre-gl'
 import './App.css'
 import {
@@ -15,12 +14,11 @@ import {
 } from './measurement'
 import { PALETTES, getPalette } from './palettes'
 import { TerrainClient } from './terrainClient'
-import { lngLatToTile, visibleTiles } from './tileMath'
+import { TerrainLayer } from './terrainLayer'
+import { lngLatToTile } from './tileMath'
 import type { ElevationRange, LayerMode, PaletteId } from './types'
 
 const HOME_VIEW = { center: [28.9784, 41.0082] as [number, number], zoom: 10 }
-const SOURCE_ID = 'dynamic-terrain'
-const LAYER_ID = 'dynamic-terrain'
 const MEASUREMENT_SOURCE_ID = 'measurement-route'
 const MEASUREMENT_LINE_ID = 'measurement-line'
 const MEASUREMENT_PREVIEW_LINE_ID = 'measurement-preview-line'
@@ -76,26 +74,12 @@ async function sampleElevationProfile(
   )
 }
 
-function terrainTileUrl(
-  palette: PaletteId,
-  mode: LayerMode,
-  range: ElevationRange,
-) {
-  const query = new URLSearchParams({
-    palette,
-    mode,
-    min: String(range.min),
-    max: String(range.max),
-  })
-  return `dynamic-dem://tiles/{z}/{x}/{y}?${query}`
-}
-
 function App() {
   const mapContainer = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
   const clientRef = useRef<TerrainClient | null>(null)
   const locationMarkerRef = useRef<maplibregl.Marker | null>(null)
-  const analysisSequence = useRef(0)
+  const terrainLayerRef = useRef<TerrainLayer | null>(null)
   const sampleSequence = useRef(0)
   const profileSequence = useRef(0)
   const previewProfileSequence = useRef(0)
@@ -116,8 +100,6 @@ function App() {
   const [profileLoading, setProfileLoading] = useState(false)
   const [previewProfile, setPreviewProfile] = useState<ProfileSample[]>([])
   const [previewProfileLoading, setPreviewProfileLoading] = useState(false)
-  const settingsRef = useRef({ palette, mode })
-  settingsRef.current = { palette, mode }
   const activePalette = useMemo(() => getPalette(palette), [palette])
   const legend = useMemo(() => {
     if (mode === 'hillshade') {
@@ -228,84 +210,13 @@ function App() {
     }
   }, [measuredDistances.total, measurementPoints, previewProfile, profile])
 
-  const updateTerrainSource = useCallback(
-    (
-      nextRange: ElevationRange,
-      nextPalette?: PaletteId,
-      nextMode?: LayerMode,
-    ) => {
-      const source = mapRef.current?.getSource(SOURCE_ID) as
-        | RasterTileSource
-        | undefined
-      source?.setTiles([
-        terrainTileUrl(
-          nextPalette ?? settingsRef.current.palette,
-          nextMode ?? settingsRef.current.mode,
-          nextRange,
-        ),
-      ])
-    },
-    [],
-  )
-
-  const analyzeViewport = useCallback(async () => {
-    const map = mapRef.current
-    const client = clientRef.current
-    if (!map || !client || !map.isStyleLoaded()) return
-    const sequence = ++analysisSequence.current
-    const bounds = map.getBounds()
-    const tiles = visibleTiles(
-      {
-        west: bounds.getWest(),
-        south: bounds.getSouth(),
-        east: bounds.getEast(),
-        north: bounds.getNorth(),
-      },
-      map.getZoom(),
-    )
-    setStatus('loading')
-
-    try {
-      const nextRange = await client.analyze(tiles)
-      if (sequence !== analysisSequence.current) return
-      const paddedRange =
-        nextRange.min === nextRange.max
-          ? {
-              min: Math.max(0, nextRange.min - 1),
-              max: nextRange.max + 1,
-            }
-          : { min: Math.max(0, nextRange.min), max: Math.max(0, nextRange.max) }
-      setRange(paddedRange)
-      updateTerrainSource(paddedRange)
-      setStatus('ready')
-    } catch {
-      if (sequence === analysisSequence.current) setStatus('error')
-    }
-  }, [updateTerrainSource])
-
   useEffect(() => {
     if (!mapContainer.current) return
     const client = new TerrainClient()
     clientRef.current = client
 
-    maplibregl.addProtocol('dynamic-dem', async (request, abortController) => {
-      const url = new URL(request.url)
-      const [z, x, y] = url.pathname.split('/').filter(Boolean).map(Number)
-      if ([z, x, y].some((value) => !Number.isInteger(value))) {
-        throw new Error('Invalid terrain tile address')
-      }
-      const renderPromise = client.render(
-        { z, x, y },
-        (url.searchParams.get('palette') ?? 'basic') as PaletteId,
-        (url.searchParams.get('mode') ?? 'dynamic') as LayerMode,
-        {
-          min: Number(url.searchParams.get('min') ?? 0),
-          max: Number(url.searchParams.get('max') ?? 1),
-        },
-      )
-      if (abortController.signal.aborted) throw new DOMException('Aborted', 'AbortError')
-      return { data: await renderPromise }
-    })
+    const terrain = new TerrainLayer(client, { range: setRange, status: setStatus })
+    terrainLayerRef.current = terrain
 
     const map = new maplibregl.Map({
       container: mapContainer.current,
@@ -323,35 +234,19 @@ function App() {
       'bottom-right',
     )
     map.addControl(
-      new maplibregl.AttributionControl({ compact: true }),
+      new maplibregl.AttributionControl({
+        compact: true,
+        customAttribution:
+          'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">AWS Terrain Tiles</a>',
+      }),
       'bottom-right',
     )
 
     map.on('load', () => {
-      map.addSource(SOURCE_ID, {
-        type: 'raster',
-        tiles: [terrainTileUrl('basic', 'dynamic', { min: 0, max: 4000 })],
-        tileSize: 256,
-        minzoom: 0,
-        maxzoom: 13,
-        attribution:
-          'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">AWS Terrain Tiles</a>',
-      })
       const labelsLayer = map
         .getStyle()
         .layers.find((layer) => layer.type === 'symbol')?.id
-      map.addLayer(
-        {
-          id: LAYER_ID,
-          type: 'raster',
-          source: SOURCE_ID,
-          paint: {
-            'raster-opacity': 0.9,
-            'raster-fade-duration': 180,
-          },
-        },
-        labelsLayer,
-      )
+      map.addLayer(terrain, labelsLayer)
       map.addSource(MEASUREMENT_SOURCE_ID, {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
@@ -391,7 +286,6 @@ function App() {
           'circle-stroke-width': 3,
         },
       })
-      map.once('idle', () => void analyzeViewport())
     })
     map.on('move', () => {
       if (measuringRef.current) {
@@ -399,7 +293,6 @@ function App() {
         setPreviewPoint([center.lng, center.lat])
       }
     })
-    map.on('moveend', analyzeViewport)
     map.on('mousemove', (event) => {
       const zoom = Math.min(13, Math.max(0, Math.floor(map.getZoom())))
       const tile = lngLatToTile(event.lngLat.lng, event.lngLat.lat, zoom)
@@ -415,8 +308,16 @@ function App() {
     })
     map.on('mouseout', () => setCursorElevation(null))
 
+    const resizeObserver = new ResizeObserver(() => map.resize())
+    resizeObserver.observe(mapContainer.current)
+    window.visualViewport?.addEventListener('resize', resizeMap)
+    function resizeMap() {
+      map.resize()
+    }
+
     return () => {
-      analysisSequence.current += 1
+      resizeObserver.disconnect()
+      window.visualViewport?.removeEventListener('resize', resizeMap)
       sampleSequence.current += 1
       profileSequence.current += 1
       previewProfileSequence.current += 1
@@ -425,13 +326,13 @@ function App() {
       mapRef.current = null
       client.destroy()
       clientRef.current = null
-      maplibregl.removeProtocol('dynamic-dem')
+      terrainLayerRef.current = null
     }
-  }, [analyzeViewport])
+  }, [])
 
   useEffect(() => {
-    updateTerrainSource(range, palette, mode)
-  }, [mode, palette, range, updateTerrainSource])
+    terrainLayerRef.current?.setSettings(palette, mode)
+  }, [mode, palette])
 
   useEffect(() => {
     const source = mapRef.current?.getSource(
