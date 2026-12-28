@@ -227,7 +227,7 @@ function App() {
       center: HOME_VIEW.center,
       zoom: HOME_VIEW.zoom,
       minZoom: 2,
-      maxZoom: 15,
+      maxZoom: 17,
       attributionControl: false,
       cooperativeGestures: false,
     })

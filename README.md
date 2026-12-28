@@ -44,7 +44,8 @@ comes from the public [AWS Terrain Tiles](https://registry.opendata.aws/terrain-
 Terrarium dataset. Tile requests go directly from the browser to those
 providers; TopoScope has no server and does not collect user data.
 Terrarium tiles are requested up to zoom 15, with coarser cached tiles used
-temporarily while detailed tiles load. Contours are interpolated visualizations,
+temporarily while detailed tiles load. The map can zoom to level 17 by enlarging
+the zoom 15 data; this does not add terrain detail. Contours are interpolated visualizations,
 not surveyed lines: actual horizontal and vertical accuracy depends on the
 source data and location, and larger viewports may use a lower tile zoom to
 keep work bounded. Contours are shown above sea level only.

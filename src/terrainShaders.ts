@@ -72,7 +72,7 @@ void main() {
       abs(smoothHeight(v_uv + vec2(0.0, u_pixelStep)) - elevation)) / u_contourInterval;
     float distanceToLine = abs(fract(elevation / u_contourInterval + 0.5) - 0.5);
     float line = smoothstep(0.00001, 0.0001, width) *
-      (1.0 - smoothstep(0.0, max(0.00001, width), distanceToLine)) *
+      (1.0 - smoothstep(0.0, max(0.00001, width * 0.75), distanceToLine)) *
       (1.0 - smoothstep(0.2, 0.6, width));
     color = mix(color, vec3(0.08, 0.07, 0.05), line * 0.65);
   }
