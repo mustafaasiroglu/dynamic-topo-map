@@ -14,6 +14,7 @@ import {
   type Coordinate,
 } from './measurement'
 import { PALETTES, getPalette } from './palettes'
+import { terrainInsertionLayer } from './styleLayers'
 import { TerrainClient } from './terrainClient'
 import { TerrainLayer } from './terrainLayer'
 import { lngLatToTile, terrainZoom } from './tileMath'
@@ -246,10 +247,7 @@ function App() {
     )
 
     map.on('load', () => {
-      const labelsLayer = map
-        .getStyle()
-        .layers.find((layer) => layer.type === 'symbol')?.id
-      map.addLayer(terrain, labelsLayer)
+      map.addLayer(terrain, terrainInsertionLayer(map.getStyle().layers))
       map.addSource(MEASUREMENT_SOURCE_ID, {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] },
