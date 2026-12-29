@@ -71,10 +71,11 @@ void main() {
     float width = (abs(smoothHeight(v_uv + vec2(u_pixelStep, 0.0)) - elevation) +
       abs(smoothHeight(v_uv + vec2(0.0, u_pixelStep)) - elevation)) / u_contourInterval;
     float distanceToLine = abs(fract(elevation / u_contourInterval + 0.5) - 0.5);
+    // Spread subpixel lines across neighboring pixels while preserving their weight.
     float line = smoothstep(0.00001, 0.0001, width) *
-      (1.0 - smoothstep(0.0, max(0.00001, width * 0.55), distanceToLine)) *
+      (1.0 - smoothstep(0.0, max(0.00001, width * 1.25), distanceToLine)) *
       (1.0 - smoothstep(0.2, 0.6, width));
-    color = mix(color, vec3(0.08, 0.07, 0.05), line * 0.65);
+    color = mix(color, vec3(0.08, 0.07, 0.05), line * (0.65 * 0.55 / 1.25));
   }
   float alpha = 0.84;
   gl_FragColor = vec4(color * alpha, alpha);
